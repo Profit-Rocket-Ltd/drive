@@ -129,7 +129,8 @@ doc_events = {
         "on_trash": "drive.api.integration.presentation",
     },
     "User": {
-		"after_insert": "drive.utils.users.assign_drive_role_and_create_settings",
+		"before_insert": "drive.utils.users.add_drive_user_role",
+		"after_insert": "drive.utils.users.create_drive_settings",
 	}
 }
 
