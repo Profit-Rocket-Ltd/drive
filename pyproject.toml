@@ -11,6 +11,7 @@ dependencies = [
     "av>=12.0.0",
     "mimemapper==0.4.1",
     "pymupdf>=1.24.0",
+    # upstream drive's own pin; builder's litellm (>=1.103.1) needs boto3>=1.43.1 (PR-Foundry/framework#405)
     "boto3~=1.43.29",
     "pycrdt==0.12.26",
 ]

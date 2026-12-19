@@ -85,29 +85,51 @@ def get_country_info():
 
 
 
-def assign_drive_role_and_create_settings(user, method: str) -> None:
-    """Assign the "Drive User" role, settings and a personal team to a new User."""
-    from drive.api.product import create_team
+def add_drive_user_role(user: User, method: str | None = None) -> None:
+    """Give a new User the "Drive User" role (User `before_insert`).
 
+    The role goes onto the caller's own document before User.validate runs, so the
+    role rules apply (remove_disabled_roles, role profiles, user types) and the row is
+    inserted with the User. Upstream saved a fresh copy in `after_insert`, which left
+    the caller's object stale (TimestampMismatchError on insert-then-add_roles); a
+    DB-only row would skip those rules and be deleted by the caller's next save
+    (PR-Foundry/framework#451).
+    """
     role_name = "Drive User"
-    user_name = user.name
-
-    if not user_name or user_name in ("Guest", "Administrator"):
+    if (user.name or user.email) in ("Guest", "Administrator"):
         return
 
     if not frappe.db.exists("Role", role_name):
-        frappe.get_doc({"doctype": "Role", "role_name": role_name}).insert(ignore_permissions=True)
+        frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 0}).insert(ignore_permissions=True)
 
-    user_doc = frappe.get_doc("User", user_name)
-    user_doc.append("roles", {"role": role_name})
-    user_doc.save(ignore_permissions=True)
+    user.append_roles(role_name)
 
-    frappe.get_doc({"doctype": "Drive Settings", "user": user.email}).insert(ignore_permissions=True)
+
+def create_drive_settings(user: User, method: str | None = None) -> None:
+    """Create the new User's Drive Settings and personal team (User `after_insert`).
+
+    Linked by the user's name, not email: `Drive Settings.user` links to User by name
+    (PR-Foundry/framework#449). The personal team is upstream drive's, kept from the
+    split of `assign_drive_role_and_create_settings`.
+    """
+    from drive.api.product import create_team
+
+    if not user.name or user.name in ("Guest", "Administrator"):
+        return
+
+    frappe.get_doc({"doctype": "Drive Settings", "user": user.name}).insert(ignore_permissions=True)
+
+    # The team is inserted with the new user's own permissions, which come from the
+    # Drive User role. add_drive_user_role leaves the role off when the role rules
+    # refuse it (disabled role, a role profile without it), and the insert would then
+    # raise PermissionError and abort the User insert.
+    if not any(row.role == "Drive User" for row in user.get("roles", [])):
+        return
 
     # Created as the new user so the team is owned by and shared with them.
     original_user = frappe.session.user
     try:
-        frappe.set_user(user_name)
-        create_team(user=user_name, team_name=user_name, personal=1)
+        frappe.set_user(user.name)
+        create_team(user=user.name, team_name=user.name, personal=1)
     finally:
         frappe.set_user(original_user)
