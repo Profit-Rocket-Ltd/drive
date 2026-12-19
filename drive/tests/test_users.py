@@ -161,10 +161,32 @@ class TestDriveHookLeavesCallerUserCurrent(IntegrationTestCase):
             self.assertNotIn("Drive User", roles)
             self.assertFalse(frappe.db.exists("Has Role", {"parent": user.name, "role": "Drive User"}))
             self.assertTrue(frappe.db.exists("Drive Settings", {"user": user.name}))
+            # Without the role the user can't create a Drive Team; the hook must skip the
+            # personal team instead of failing the User insert with PermissionError.
+            self.assertFalse(frappe.db.exists("Drive Team", {"owner": user.name, "personal": 1}))
         finally:
             _delete_probe_user(user.name, user.email)
             frappe.delete_doc("Role Profile", profile.name, force=True, ignore_permissions=True)
             frappe.db.commit()
+
+    def test_new_drive_user_gets_a_personal_team(self):
+        # Upstream drive gives every new user a personal team; the #449/#451 split of the
+        # hook must keep doing that for a user who holds Drive User.
+        user = _new_probe_user()
+        try:
+            user.insert(ignore_permissions=True)
+
+            self.assertTrue(
+                frappe.db.exists("Drive Team", {"owner": user.name, "title": user.name, "personal": 1})
+            )
+        finally:
+            # Row deletes, not delete_doc: DriveTeam.on_trash passes `pluck=["name"]`, which
+            # the v17 query builder rejects ("Invalid field type: <class 'list'>").
+            for team in frappe.get_all("Drive Team", filters={"owner": user.name}, pluck="name"):
+                frappe.db.delete("File", {"team": team})
+                frappe.db.delete("Drive Team Member", {"parent": team})
+                frappe.db.delete("Drive Team", {"name": team})
+            _delete_probe_user(user.name, user.email)
 
 
 class TestMissingDriveUserRoleIsCreatedWithoutDeskAccess(IntegrationTestCase):

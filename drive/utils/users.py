@@ -119,6 +119,13 @@ def create_drive_settings(user: User, method: str | None = None) -> None:
 
     frappe.get_doc({"doctype": "Drive Settings", "user": user.name}).insert(ignore_permissions=True)
 
+    # The team is inserted with the new user's own permissions, which come from the
+    # Drive User role. add_drive_user_role leaves the role off when the role rules
+    # refuse it (disabled role, a role profile without it), and the insert would then
+    # raise PermissionError and abort the User insert.
+    if not any(row.role == "Drive User" for row in user.get("roles", [])):
+        return
+
     # Created as the new user so the team is owned by and shared with them.
     original_user = frappe.session.user
     try:
